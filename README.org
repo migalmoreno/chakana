@@ -4,13 +4,48 @@
 Chakana is a self-hosted map-driven orchestration tool.
 
 * Installation
-There's a Docker Compose file available which you can run locally like this:
+Chakana is packaged as a Nix flake that exposes a NixOS module. Add it as an input and enable it in your configuration:
 
-#+begin_src sh
-docker compose up -d
+#+begin_src nix
+{
+  inputs.chakana.url = "github:migalmoreno/chakana";
+  inputs.chakana.inputs.nixpkgs.follows = "nixpkgs";
+}
 #+end_src
 
-The web UI is available on port 80.
+#+begin_src nix
+{
+  imports = [ inputs.chakana.nixosModules.default ];
+
+  services.chakana = {
+    enable = true;
+    api.port = 8080;
+    web.port = 80;
+    web.openFirewall = true;
+  };
+}
+#+end_src
+
+The module runs the API as a systemd service (granted =CAP_NET_ADMIN= so the driver can re-key the host WireGuard interface) and an =nginx= instance serving the compiled web frontend, proxying =/api/= to the API.
+
+* Configuration
+The API reads its configuration from the JSON file pointed at by =services.chakana.configFile= (passed to it via =CHAKANA_CONFIG=). When unset, the defaults bundled with the API package are used. The file is added to the Nix store, so keep secrets out of it.
+
+#+begin_src nix
+{
+  services.chakana.configFile = ./config.json;
+}
+#+end_src
+
+The map requires a Protomaps basemap archive. Point =services.chakana.basemapFile= at a =world.pmtiles= file and the module serves it as =/world.pmtiles=:
+
+#+begin_src nix
+{
+  services.chakana.basemapFile = ./world.pmtiles;
+}
+#+end_src
+
+The API listens on =services.chakana.api.address=:=services.chakana.api.port= and the web UI on =services.chakana.web.address=:=services.chakana.web.port=.
 
 * Development
 The project uses Nix to provide its development dependencies. Enter the dev shell with:
@@ -32,3 +67,16 @@ nix run .
 #+end_src
 
 The web dev server proxies =/api= to the API on port 8080.
+
+The flake exposes two packages:
+
+#+begin_src sh
+nix build .#api    # compiled API + launcher
+nix build .#web    # compiled static frontend
+#+end_src
+
+JavaScript dependencies are resolved offline from the hash pinned in =nix/packages.nix=. When you change =package.json= update =npmDepsHash=:
+
+#+begin_src sh
+nix run nixpkgs#prefetch-npm-deps -- package-lock.json
+#+end_src
