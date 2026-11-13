@@ -5,21 +5,31 @@
 let
   npmDepsHash = "sha256-gZafWazH5BL0Od9lMWSU2mWyyhJKhEBBcNnxuo53T9g=";
 
-  basemapDate = "20260920";
-  basemapUrl = "https://build.protomaps.com/${basemapDate}.pmtiles";
-
   download-basemap = pkgs.writeShellApplication {
     name = "download-basemap";
     runtimeInputs = [
       pkgs.pmtiles
       pkgs.curl
+      pkgs.jq
     ];
     text = ''
       OUT="''${1:-apps/web/public/world.pmtiles}"
       MAXZOOM="''${2:-6}"
+
+      BUILD="''${3:-}"
+      if [ -z "$BUILD" ]; then
+        BUILD="$(curl -fsSL https://build-metadata.protomaps.dev/builds.json \
+          | jq -r 'sort_by(.uploaded) | .[-1].key' | sed 's/\.pmtiles$//')"
+      fi
+      if [ -z "$BUILD" ] || [ "$BUILD" = "null" ]; then
+        echo "Could not resolve a Protomaps build date" >&2
+        exit 1
+      fi
+
+      URL="https://build.protomaps.com/''${BUILD}.pmtiles"
       mkdir -p "$(dirname "$OUT")"
-      echo "Extracting ${basemapUrl} (maxzoom=$MAXZOOM) -> $OUT"
-      pmtiles extract "${basemapUrl}" "$OUT" --maxzoom="$MAXZOOM"
+      echo "Extracting $URL (maxzoom=$MAXZOOM) -> $OUT"
+      pmtiles extract "$URL" "$OUT" --maxzoom="$MAXZOOM"
       echo "Done: $OUT"
     '';
   };
